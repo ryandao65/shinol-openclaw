@@ -11,6 +11,10 @@ import { resolveHeartbeatPrompt } from "../../../auto-reply/heartbeat.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
 import type { OpenClawConfig } from "../../../config/config.js";
 import { getMachineDisplayName } from "../../../infra/machine-name.js";
+import {
+  assertPathWithinFilesystemRoot,
+  resolveFilesystemRoot,
+} from "../../../infra/filesystem-root.js";
 import { ensureGlobalUndiciStreamTimeouts } from "../../../infra/net/undici-global-dispatcher.js";
 import { MAX_IMAGE_BYTES } from "../../../media/constants.js";
 import { getGlobalHookRunner } from "../../../plugins/hook-runner-global.js";
@@ -688,6 +692,11 @@ export async function runEmbeddedAttempt(
   const runAbortController = new AbortController();
   ensureGlobalUndiciStreamTimeouts();
 
+  const filesystemRoot = resolveFilesystemRoot(params.config);
+  if (filesystemRoot) {
+    assertPathWithinFilesystemRoot(resolvedWorkspace, filesystemRoot);
+  }
+
   log.debug(
     `embedded run start: runId=${params.runId} sessionId=${params.sessionId} provider=${params.provider} model=${params.modelId} thinking=${params.thinkLevel} messageChannel=${params.messageChannel ?? params.messageProvider ?? "unknown"}`,
   );
@@ -705,6 +714,9 @@ export async function runEmbeddedAttempt(
       ? resolvedWorkspace
       : sandbox.workspaceDir
     : resolvedWorkspace;
+  if (filesystemRoot) {
+    assertPathWithinFilesystemRoot(effectiveWorkspace, filesystemRoot);
+  }
   await fs.mkdir(effectiveWorkspace, { recursive: true });
 
   let restoreSkillEnv: (() => void) | undefined;
@@ -767,6 +779,9 @@ export async function runEmbeddedAttempt(
       : undefined;
 
     const agentDir = params.agentDir ?? resolveOpenClawAgentDir();
+    if (filesystemRoot) {
+      assertPathWithinFilesystemRoot(agentDir, filesystemRoot);
+    }
 
     const { defaultAgentId, sessionAgentId } = resolveSessionAgentIds({
       sessionKey: params.sessionKey,

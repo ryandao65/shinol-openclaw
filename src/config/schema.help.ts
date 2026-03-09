@@ -163,6 +163,10 @@ export const FIELD_HELP: Record<string, string> = {
     "Use this legacy ElevenLabs API key for Talk mode only during migration, and keep secrets in env-backed storage. Prefer talk.providers.elevenlabs.apiKey (fallback: ELEVENLABS_API_KEY).",
   "talk.interruptOnSpeech":
     "If true (default), stop assistant speech when the user starts speaking in Talk mode. Keep enabled for conversational turn-taking.",
+  filesystem:
+    "Global filesystem boundary. When root is set, all agent file operations (read, write, edit, exec cwd) are restricted to paths under that root (e.g. F:\\ on Windows). Similar to a single mount point in Docker. Unset = no global restriction.",
+  "filesystem.root":
+    "Single root path. When set, agents can only read/write paths under this directory. Use an absolute path (e.g. F:\\ on Windows, /data on Linux). Workspace and sandbox paths must lie under this root.",
   acp: "ACP runtime controls for enabling dispatch, selecting backends, constraining allowed agent targets, and tuning streamed turn projection behavior.",
   "acp.enabled":
     "Global ACP feature gate. Keep disabled unless ACP runtime + policy are configured.",

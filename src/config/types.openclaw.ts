@@ -113,6 +113,10 @@ export type OpenClawConfig = {
   canvasHost?: CanvasHostConfig;
   talk?: TalkConfig;
   gateway?: GatewayConfig;
+  /** When set, all agent file operations (read/write/edit/exec cwd) are restricted to paths under this root (e.g. "F:\\" on Windows). Similar to a single mount point in Docker. */
+  filesystem?: {
+    root?: string;
+  };
   memory?: MemoryConfig;
 };
 

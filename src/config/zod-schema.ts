@@ -590,6 +590,13 @@ export const OpenClawSchema = z
       })
       .strict()
       .optional(),
+    filesystem: z
+      .object({
+        /** Single root path. When set, all agent file operations are restricted to paths under this root (e.g. "F:\\" on Windows). Unset = no global restriction. */
+        root: z.string().min(1).optional(),
+      })
+      .strict()
+      .optional(),
     gateway: z
       .object({
         port: z.number().int().positive().optional(),

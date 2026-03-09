@@ -9,6 +9,7 @@ import {
   readFileWithinRoot,
   writeFileWithinRoot,
 } from "../infra/fs-safe.js";
+import { assertPathWithinFilesystemRoot } from "../infra/filesystem-root.js";
 import { detectMime } from "../media/mime.js";
 import { sniffMimeFromBase64 } from "../media/sniff-mime-from-base64.js";
 import type { ImageSanitizationLimits } from "./image-sanitization.js";
@@ -350,8 +351,20 @@ async function normalizeReadImageResult(
   return { ...result, content: nextContent };
 }
 
-export function wrapToolWorkspaceRootGuard(tool: AnyAgentTool, root: string): AnyAgentTool {
-  return wrapToolWorkspaceRootGuardWithOptions(tool, root);
+export function wrapToolWorkspaceRootGuard(tool: AnyAgentTool, root: string): AnyAgentTool;
+export function wrapToolWorkspaceRootGuard(
+  tool: AnyAgentTool,
+  root: string,
+  filesystemRoot?: string,
+): AnyAgentTool;
+export function wrapToolWorkspaceRootGuard(
+  tool: AnyAgentTool,
+  root: string,
+  filesystemRoot?: string,
+): AnyAgentTool {
+  return wrapToolWorkspaceRootGuardWithOptions(tool, root, {
+    ...(filesystemRoot ? { filesystemRoot } : {}),
+  });
 }
 
 function mapContainerPathToWorkspaceRoot(params: {
@@ -411,6 +424,8 @@ export function wrapToolWorkspaceRootGuardWithOptions(
   root: string,
   options?: {
     containerWorkdir?: string;
+    /** When set (e.g. config filesystem.root), paths must also be inside this root. */
+    filesystemRoot?: string;
   },
 ): AnyAgentTool {
   return {
@@ -428,6 +443,9 @@ export function wrapToolWorkspaceRootGuardWithOptions(
           containerWorkdir: options?.containerWorkdir,
         });
         await assertSandboxPath({ filePath: sandboxPath, cwd: root, root });
+        if (options?.filesystemRoot) {
+          assertPathWithinFilesystemRoot(sandboxPath, options.filesystemRoot);
+        }
       }
       return tool.execute(toolCallId, normalized ?? args, signal, onUpdate);
     },
@@ -465,14 +483,20 @@ export function createSandboxedEditTool(params: SandboxToolParams) {
   return wrapToolParamNormalization(base, CLAUDE_PARAM_GROUPS.edit);
 }
 
-export function createHostWorkspaceWriteTool(root: string, options?: { workspaceOnly?: boolean }) {
+export function createHostWorkspaceWriteTool(
+  root: string,
+  options?: { workspaceOnly?: boolean; filesystemRoot?: string },
+) {
   const base = createWriteTool(root, {
     operations: createHostWriteOperations(root, options),
   }) as unknown as AnyAgentTool;
   return wrapToolParamNormalization(base, CLAUDE_PARAM_GROUPS.write);
 }
 
-export function createHostWorkspaceEditTool(root: string, options?: { workspaceOnly?: boolean }) {
+export function createHostWorkspaceEditTool(
+  root: string,
+  options?: { workspaceOnly?: boolean; filesystemRoot?: string },
+) {
   const base = createEditTool(root, {
     operations: createHostEditOperations(root, options),
   }) as unknown as AnyAgentTool;
@@ -562,17 +586,37 @@ async function writeHostFile(absolutePath: string, content: string) {
   await fs.writeFile(resolved, content, "utf-8");
 }
 
-function createHostWriteOperations(root: string, options?: { workspaceOnly?: boolean }) {
+function createHostWriteOperations(
+  root: string,
+  options?: { workspaceOnly?: boolean; filesystemRoot?: string },
+) {
   const workspaceOnly = options?.workspaceOnly ?? false;
+  const filesystemRoot = options?.filesystemRoot;
 
-  if (!workspaceOnly) {
-    // When workspaceOnly is false, allow writes anywhere on the host
+  if (!workspaceOnly && !filesystemRoot) {
+    // When workspaceOnly is false and no filesystem root, allow writes anywhere on the host
     return {
       mkdir: async (dir: string) => {
         const resolved = path.resolve(dir);
         await fs.mkdir(resolved, { recursive: true });
       },
       writeFile: writeHostFile,
+    } as const;
+  }
+
+  if (!workspaceOnly && filesystemRoot) {
+    // Global filesystem root (e.g. F:\): allow writes only under that root
+    return {
+      mkdir: async (dir: string) => {
+        const resolved = path.resolve(dir);
+        assertPathWithinFilesystemRoot(resolved, filesystemRoot);
+        await fs.mkdir(resolved, { recursive: true });
+      },
+      writeFile: async (absolutePath: string, content: string) => {
+        const resolved = path.resolve(absolutePath);
+        assertPathWithinFilesystemRoot(resolved, filesystemRoot);
+        await writeHostFile(resolved, content);
+      },
     } as const;
   }
 
@@ -596,11 +640,14 @@ function createHostWriteOperations(root: string, options?: { workspaceOnly?: boo
   } as const;
 }
 
-function createHostEditOperations(root: string, options?: { workspaceOnly?: boolean }) {
+function createHostEditOperations(
+  root: string,
+  options?: { workspaceOnly?: boolean; filesystemRoot?: string },
+) {
   const workspaceOnly = options?.workspaceOnly ?? false;
+  const filesystemRoot = options?.filesystemRoot;
 
-  if (!workspaceOnly) {
-    // When workspaceOnly is false, allow edits anywhere on the host
+  if (!workspaceOnly && !filesystemRoot) {
     return {
       readFile: async (absolutePath: string) => {
         const resolved = path.resolve(absolutePath);
@@ -609,6 +656,26 @@ function createHostEditOperations(root: string, options?: { workspaceOnly?: bool
       writeFile: writeHostFile,
       access: async (absolutePath: string) => {
         const resolved = path.resolve(absolutePath);
+        await fs.access(resolved);
+      },
+    } as const;
+  }
+
+  if (!workspaceOnly && filesystemRoot) {
+    return {
+      readFile: async (absolutePath: string) => {
+        const resolved = path.resolve(absolutePath);
+        assertPathWithinFilesystemRoot(resolved, filesystemRoot);
+        return await fs.readFile(resolved);
+      },
+      writeFile: async (absolutePath: string, content: string) => {
+        const resolved = path.resolve(absolutePath);
+        assertPathWithinFilesystemRoot(resolved, filesystemRoot);
+        await writeHostFile(resolved, content);
+      },
+      access: async (absolutePath: string) => {
+        const resolved = path.resolve(absolutePath);
+        assertPathWithinFilesystemRoot(resolved, filesystemRoot);
         await fs.access(resolved);
       },
     } as const;
